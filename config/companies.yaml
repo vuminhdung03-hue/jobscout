@@ -1,0 +1,21 @@
+# One entry per company board. `slug` is the board name in the ATS URL:
+#   greenhouse:      boards.greenhouse.io/<slug>
+#   lever:           jobs.lever.co/<slug>
+#   ashby:           jobs.ashbyhq.com/<slug>
+#   smartrecruiters: jobs.smartrecruiters.com/<slug>   (case-sensitive, e.g. BoschGroup)
+#   workable:        apply.workable.com/<slug>
+#   recruitee:       <slug>.recruitee.com
+#   workday:         no slug; paste the careers page as `url`:
+#                    https://<company>.wd<N>.myworkdayjobs.com/<SiteName>
+# Two boards on the same ATS need different names.
+companies:
+  - { name: Stripe,     ats: greenhouse, slug: stripe }
+  - { name: Cloudflare, ats: greenhouse, slug: cloudflare }
+  - { name: Palantir,   ats: lever,      slug: palantir }
+  - { name: Ramp,       ats: ashby,      slug: ramp }
+  - { name: Notion,     ats: ashby,      slug: notion }
+  - { name: NVIDIA,     ats: workday,    url: "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite" }
+  # More examples (checked Dec 2026), uncomment to use:
+  # - { name: Bosch,        ats: smartrecruiters, slug: BoschGroup }
+  # - { name: Hugging Face, ats: workable,        slug: huggingface }
+  # - { name: bunq,         ats: recruitee,       slug: bunq }

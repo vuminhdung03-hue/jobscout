@@ -1,0 +1,105 @@
+# Checks every job board about every 10 minutes and publishes the results to GitHub Pages.
+#
+# State: the SQLite database is kept, gzipped, on the `jobscout-data` branch. That
+# branch is a single commit, force-pushed each run, so history doesn't grow.
+#
+# One-time setup: Settings → Pages → Source: "GitHub Actions".
+name: jobscout
+
+on:
+  schedule:
+    # GitHub starts scheduled runs late when it's busy (often 5–15 min, sometimes more),
+    # so treat this as "about every 10 minutes".
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write   # save the database to the jobscout-data branch
+  pages: write      # publish the website
+  id-token: write   # required by actions/deploy-pages
+
+concurrency:
+  group: jobscout
+  cancel-in-progress: false   # never let two runs work on the same database
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      JOBSCOUT_DATABASE_URL: sqlite:///data/jobscout.db
+      STATE_BRANCH: jobscout-data
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install jobscout
+        run: pip install .
+
+      - name: Restore database
+        id: restore
+        env:
+          GH_TOKEN: ${{ github.token }}   # only the two steps that touch the state branch get it
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          set +e
+          git ls-remote --exit-code --heads "$remote" "$STATE_BRANCH" > /dev/null
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "No saved database yet: starting fresh."
+          elif [ "$rc" -ne 0 ]; then
+            # Never start from an empty database because of a network blip: the next
+            # save would overwrite the real history.
+            echo "::error::Could not reach the $STATE_BRANCH branch (git exit $rc)."
+            exit 1
+          else
+            git clone --quiet --depth 1 --branch "$STATE_BRANCH" "$remote" state
+            gunzip -c state/jobscout.db.gz > data/jobscout.db
+          fi
+
+      - name: Check job boards
+        run: jobscout run
+
+      - name: Save database
+        if: always() && steps.restore.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jobscout prune
+          rm -rf state-out && mkdir state-out
+          gzip -9 -c data/jobscout.db > state-out/jobscout.db.gz
+          cd state-out
+          git init --quiet --initial-branch "$STATE_BRANCH"
+          git add jobscout.db.gz
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit --quiet -m "jobscout database"
+          git push --quiet --force \
+            "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:$STATE_BRANCH"
+
+      - name: Build website
+        if: always() && steps.restore.outcome == 'success'
+        run: jobscout export --out site
+
+      - uses: actions/upload-pages-artifact@v5
+        if: always() && steps.restore.outcome == 'success'
+        with:
+          path: site
+
+      - id: deploy
+        if: always() && steps.restore.outcome == 'success'
+        uses: actions/deploy-pages@v5

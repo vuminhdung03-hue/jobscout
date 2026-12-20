@@ -1,0 +1,33 @@
+# What you're looking for. Matching is case-insensitive. Excluded words and locations
+# match whole words ("lead" doesn't exclude "Leadership"); wanted title words also match
+# longer words ("software engineer" finds "Software Engineering Intern").
+title_include:          # job title must contain at least one
+  - software engineer
+  - software developer
+  - backend
+  - full stack
+  - it support
+  - help desk
+  - security
+  - cybersecurity
+  - soc analyst
+title_exclude:          # job title must contain none
+  - senior
+  - sr.
+  - staff
+  - principal
+  - manager
+  - director
+  - lead
+  - head of
+  - vice president
+  - vp
+  - chief
+locations:              # location must contain one of these
+  - indianapolis
+  - new york
+  - united states
+  - usa
+  - us
+allow_remote: true          # remote jobs pass if they're remote anywhere or in a place above
+keep_unknown_location: true

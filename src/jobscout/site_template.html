@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="__CSP__">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>jobscout</title>
+<style>
+:root {
+  --bg: #fafaf9; --panel: #ffffff; --text: #1c1917; --muted: #78716c; --line: #e7e5e4;
+  --accent: #2563eb; --new: #16a34a; --new-bg: #dcfce7; --warn: #b45309; --warn-bg: #fef3c7;
+  --chip: #f5f5f4;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0c0a09; --panel: #1c1917; --text: #f5f5f4; --muted: #a8a29e; --line: #292524;
+    --accent: #60a5fa; --new: #4ade80; --new-bg: #14532d; --warn: #fbbf24; --warn-bg: #422006;
+    --chip: #292524;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { padding: 20px 24px 12px; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
+h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+#status { color: var(--muted); }
+#status details { display: inline; }
+#status summary { display: inline; cursor: pointer; color: var(--warn); }
+#status ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); }
+nav { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+nav button { border: 0; background: none; color: var(--muted); font: inherit; padding: 10px 12px;
+  cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+nav .count { font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 400; margin-left: 4px; }
+.tools { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 24px; }
+.tools input[type=search] { flex: 1 1 260px; max-width: 420px; padding: 7px 10px; font: inherit;
+  color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.tools label { color: var(--muted); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#shown { color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+.wrap { padding: 0 24px 40px; overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 8px; overflow: hidden; }
+th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { position: sticky; top: 0; background: var(--panel); font-weight: 600; color: var(--muted);
+  font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+th[data-sort] { cursor: pointer; user-select: none; }
+th[aria-sort="ascending"]::after { content: " ↑"; }
+th[aria-sort="descending"]::after { content: " ↓"; }
+tr:last-child td { border-bottom: 0; }
+td.title a { color: var(--text); font-weight: 600; text-decoration: none; }
+td.title a:hover { color: var(--accent); text-decoration: underline; }
+td.when { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+  margin-right: 6px; vertical-align: 1px; }
+.badge.new { color: var(--new); background: var(--new-bg); }
+.badge.repost { color: var(--warn); background: var(--warn-bg); }
+.chip { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 4px; background: var(--chip);
+  color: var(--muted); margin-left: 6px; }
+.why { color: var(--muted); font-size: 13px; max-width: 520px; }
+.why div + div { margin-top: 2px; }
+.empty { padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>jobscout</h1>
+  <div id="status"></div>
+</header>
+<nav role="tablist">
+  <button role="tab" data-tab="accepted">Matches<span class="count"></span></button>
+  <button role="tab" data-tab="review">Needs a look<span class="count"></span></button>
+  <button role="tab" data-tab="rejected">Filtered out (7 days)<span class="count"></span></button>
+</nav>
+<div class="tools">
+  <input type="search" id="q" placeholder="Filter by title, company, location…" aria-label="Filter jobs">
+  <label><input type="checkbox" id="onlynew"> New in last 24h</label>
+  <span id="shown"></span>
+</div>
+<div class="wrap">
+  <table>
+    <thead><tr id="head"></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden></div>
+</div>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+(() => {
+  const data = JSON.parse(document.getElementById("data").textContent);
+  const HOUR = 36e5, DAY = 24 * HOUR;
+  const t = (s) => (s ? Date.parse(s) : NaN);
+  const trackingSince = t(data.tracking_since);
+  // "New" = first seen in the last 24h, but not during the very first run (when every
+  // job already on the boards is seen for the first time).
+  const isNew = (j) => Date.now() - t(j.first_seen) < DAY && !(t(j.first_seen) <= trackingSince);
+
+  const el = (tag, props = {}, ...kids) => {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+    }
+    for (const k of kids) if (k) n.append(k);
+    return n;
+  };
+  const ago = (ms) => {
+    if (!isFinite(ms)) return "";
+    const d = Date.now() - ms;
+    if (d < HOUR) return Math.max(1, Math.round(d / 6e4)) + "m ago";
+    if (d < DAY) return Math.round(d / HOUR) + "h ago";
+    return Math.round(d / DAY) + "d ago";
+  };
+  const when = (s) => {
+    const ms = t(s);
+    return el("td", { class: "when", title: isFinite(ms) ? new Date(ms).toLocaleString() : "" , text: ago(ms) });
+  };
+  const money = (j) => {
+    if (j.salary_min == null && j.salary_max == null) return null;
+    const f = (v) => v == null ? "?" : Math.round(v / 1000) + "k";
+    return el("span", { class: "chip", text: `${j.salary_currency || ""} ${f(j.salary_min)}–${f(j.salary_max)}`.trim() });
+  };
+
+  const COLUMNS = {
+    title:    { label: "Job", sort: (j) => j.title.toLowerCase() },
+    company:  { label: "Company", sort: (j) => j.company.toLowerCase() },
+    location: { label: "Location", sort: (j) => j.location.toLowerCase() },
+    posted:   { label: "Posted", sort: (j) => t(j.posted_at) || 0 },
+    found:    { label: "Found", sort: (j) => t(j.first_seen) || 0 },
+    why:      { label: "Why" },
+  };
+  const TAB_COLUMNS = {
+    accepted: ["title", "company", "location", "posted", "found"],
+    review:   ["title", "company", "location", "why", "posted", "found"],
+    rejected: ["title", "company", "location", "why", "found"],
+  };
+  const state = { tab: "accepted", q: "", onlyNew: false, sort: "found", dir: -1 };
+  const fromHash = location.hash.slice(1);
+  if (TAB_COLUMNS[fromHash]) state.tab = fromHash;
+
+  const byTab = (tab) => data.jobs.filter((j) => j.decision === tab);
+
+  function cell(col, j) {
+    if (col === "title") {
+      const link = /^https?:\/\//i.test(j.url)
+        ? el("a", { href: j.url, target: "_blank", rel: "noopener noreferrer", text: j.title })
+        : el("span", { text: j.title });
+      return el("td", { class: "title" },
+        isNew(j) ? el("span", { class: "badge new", text: "NEW" }) : null,
+        j.is_repost ? el("span", { class: "badge repost", title: "Same title and location was posted before", text: "REPOST" }) : null,
+        link, money(j));
+    }
+    if (col === "company") return el("td", { text: j.company });
+    if (col === "location") return el("td", {}, document.createTextNode(j.location || "—"),
+                                       j.remote ? el("span", { class: "chip", text: "Remote" }) : null);
+    if (col === "posted") return when(j.posted_at);
+    if (col === "found") return when(j.first_seen);
+    if (col === "why") return el("td", { class: "why" }, ...j.reasons.map((r) => el("div", { text: r })));
+  }
+
+  function render() {
+    for (const b of document.querySelectorAll("nav button")) {
+      b.setAttribute("aria-selected", String(b.dataset.tab === state.tab));
+      b.querySelector(".count").textContent = byTab(b.dataset.tab).length;
+    }
+    const cols = TAB_COLUMNS[state.tab];
+    if (!cols.includes(state.sort)) state.sort = "found";
+    const head = document.getElementById("head");
+    head.replaceChildren(...cols.map((c) => {
+      const th = el("th", { text: COLUMNS[c].label });
+      if (COLUMNS[c].sort) {
+        th.dataset.sort = c;
+        if (state.sort === c) th.setAttribute("aria-sort", state.dir < 0 ? "descending" : "ascending");
+      }
+      return th;
+    }));
+
+    const q = state.q.trim().toLowerCase();
+    const key = COLUMNS[state.sort].sort;
+    const rows = byTab(state.tab)
+      .filter((j) => !state.onlyNew || isNew(j))
+      .filter((j) => !q || `${j.title} ${j.company} ${j.location} ${j.reasons.join(" ")}`.toLowerCase().includes(q))
+      .sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0) * state.dir);
+
+    document.getElementById("rows").replaceChildren(...rows.map((j) => el("tr", {}, ...cols.map((c) => cell(c, j)))));
+    document.getElementById("shown").textContent = `${rows.length} shown`;
+    const empty = document.getElementById("empty");
+    empty.hidden = rows.length > 0;
+    empty.textContent = data.jobs.length === 0 ? "No jobs yet. They appear after the first check runs."
+                                               : "No jobs match these filters.";
+  }
+
+  function renderStatus() {
+    const s = document.getElementById("status");
+    const run = data.last_run;
+    if (!run) { s.textContent = "Not checked yet."; return; }
+    const st = run.stats || {};
+    s.replaceChildren(document.createTextNode(
+      `Last checked ${ago(t(run.finished_at))} · ${st.companies_ok ?? 0} boards OK`));
+    if (run.errors && run.errors.length) {
+      s.append(document.createTextNode(" · "),
+        el("details", {}, el("summary", { text: `${run.errors.length} failed` }),
+          el("ul", {}, ...run.errors.map((e) => el("li", { text: e })))));
+    }
+  }
+
+  document.querySelector("nav").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-tab]");
+    if (!b) return;
+    state.tab = b.dataset.tab;
+    history.replaceState(null, "", "#" + state.tab);
+    render();
+  });
+  document.getElementById("head").addEventListener("click", (e) => {
+    const th = e.target.closest("th[data-sort]");
+    if (!th) return;
+    state.dir = state.sort === th.dataset.sort ? -state.dir : (th.dataset.sort === "found" || th.dataset.sort === "posted" ? -1 : 1);
+    state.sort = th.dataset.sort;
+    render();
+  });
+  document.getElementById("q").addEventListener("input", (e) => { state.q = e.target.value; render(); });
+  document.getElementById("onlynew").addEventListener("change", (e) => { state.onlyNew = e.target.checked; render(); });
+
+  renderStatus();
+  render();
+  // Pick up new deploys: reload every 10 minutes while the tab is visible and idle.
+  setInterval(() => {
+    const q = document.getElementById("q");
+    if (document.visibilityState === "visible" && !state.q && document.activeElement !== q) location.reload();
+  }, 10 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
